@@ -1,0 +1,190 @@
+\documentclass[11pt]{article}
+
+% --- PACKAGES ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{geometry}
+\geometry{margin=1in}
+
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}   % For professional table rules
+\usepackage{tabularx}   % For full-width tables
+\usepackage{float}      % To control figure placement
+\usepackage{hyperref}
+\usepackage{natbib}
+
+% --- HYPERLINK SETUP ---
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=blue,
+  urlcolor=blue
+}
+
+% --- TITLE INFO ---
+\title{When Does a League of Legends Match Become Predictable? \\
+\large A Minute-Level Analysis of Outcome Separability in High-ELO Play}
+
+\author{
+Hodeifa Khourchafi \\
+ENSISA, France
+}
+
+\date{February 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Match outcomes in \textit{League of Legends} emerge from a complex interaction between mechanical execution, economic accumulation, and strategic control of map objectives. This work studies minute-level snapshots from over 100{,}000 ranked Master+ Solo/Duo matches to analyze how early match states relate to final victory. Using a temporal evaluation framework and gradient-boosted classifiers, we show that match outcomes become increasingly predictable during the mid-game, with area-under-the-curve (AUC) values exceeding 0.80 around minutes 13--15. Through controlled feature ablation and model interpretation, we observe that objective-based features provide additional predictive signal beyond economic state, whereas kill-based features contribute marginally once economy is accounted for. All results are interpreted as predictive rather than causal, with explicit discussion of limitations related to feature collinearity, temporal dependence, and Season~16 gameplay mechanics.
+\end{abstract}
+
+\section{Introduction}
+
+While a substantial body of analytical work has examined which in-game variables correlate with victory \citep{ani2019victory, rubleske2020esports}, a distinct and often implicit question concerns \emph{when} a match outcome becomes effectively predictable. Within the player community, this question is frequently expressed through the notion of ``ff15'', a shorthand referring to the practice of surrendering as soon as the surrender vote becomes available at minute~15, under the belief that the match is already decided by that point. Although widespread in competitive discourse, this belief is rarely examined from a statistical or predictive standpoint.
+
+In this work, we adopt a minute-level perspective on match outcome prediction in high-skill ranked play (Master+ Solo/Duo). Building on granular approaches proposed in recent literature \citep{silva2017, hojaji2025}, we study how the \emph{predictive separability} between winning and losing match states evolves over time. Rather than asking which features are most important in an absolute sense, we quantify how early match information correlates with final outcomes.
+
+This study deliberately focuses on Master+ ranked matches. At this skill level, gameplay tends to be more structured, mechanically consistent, and less affected by large execution errors or erratic decision-making. This provides a cleaner setting for analyzing the temporal emergence of outcome predictability in regular, competitive gameplay.
+
+\section{State of the Art}
+
+\subsection{Outcome Prediction in MOBA Games}
+Outcome prediction in MOBA games has been widely studied as a supervised learning problem. Early works focus on predicting match outcomes using aggregated statistics extracted at fixed time checkpoints, such as the 10- or 15-minute mark \citep{ani2019victory}. These studies consistently show that early advantages in gold and kills correlate strongly with victory, but they do not capture the continuous temporal evolution of match states.
+
+\subsection{Minute-Level and Temporal Modeling}
+To address this limitation, \citet{silva2017} introduced a minute-by-minute modeling framework using recurrent neural networks, demonstrating that win probability can be estimated continuously. More recently, \citet{junior2023} proposed a time-normalized approach that aligns match states by relative progress rather than absolute time. Large-scale temporal analyses have also been explored by \citet{gandhi2024}, who analyzed millions of matches to characterize predictability and suspense, confirming that mid-game phases exhibit sharp increases in outcome predictability.
+
+\subsection{Feature Engineering}
+Several studies emphasize the importance of feature design. \citet{chowdhury2022} demonstrated the richness of the Riot Games timeline API, which provides detailed event data at 60-second intervals. Building on this, \citet{hojaji2025} leveraged minute-level spatial and event-based data to identify key performance indicators. Other approaches, like ACTION2SCORE \citep{jang2023}, embed sequences of player actions to estimate contribution scores.
+
+\section{Data and Feature Construction}
+
+\subsection{Data Collection}
+Match data were collected via the Riot Games API \citep{chowdhury2022} from ranked Solo/Duo queues in the Master+ tier. Matches were obtained using a snowball-style expansion from an initial set of seed players. While this enables large-scale collection, it may over-represent connected player subgraphs; results should be interpreted as a convenience sample.
+
+\subsection{Feature Set Description}
+For each match, cumulative team-level statistics are extracted at each minute $t$. Features are partitioned into three analytical categories (Economy, Micro, Macro). Table 1 details the specific variables constructed for this analysis.
+
+\begin{table}[ht]
+    \centering
+    \renewcommand{\arraystretch}{1.2}
+    \caption{\textbf{Feature Set Description.} All metrics are calculated as differentials (Blue Team - Red Team) at minute $t$.}
+    \label{tab:feature_set}
+    \vspace{0.2cm}
+    \begin{tabularx}{\textwidth}{@{}l X@{}} 
+        \toprule
+        \textbf{Category} & \textbf{Features (Variables)} \\ 
+        \midrule
+        \textbf{Economy} & 
+        \textbf{Gold Diff}: Difference in total gold earned. \newline
+        \textbf{XP Diff}: Difference in total experience points. \newline
+        \textbf{CS Diff}: Difference in minions killed. \\ 
+        \midrule
+        \textbf{Micro (Combat)} & 
+        \textbf{Kill Diff}: Cumulative champion kill difference. \newline
+        \textbf{Damage Diff}: Difference in total damage dealt to champions. \\ 
+        \midrule
+        \textbf{Macro (Objectives)} & 
+        \textbf{Towers}: Difference in structural objectives destroyed. \newline
+        \textbf{Dragons}: Difference in dragons secured (permanent buff). \newline
+        \textbf{Barons/Heralds}: Difference in epic monster kills. \\ 
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\section{Modeling Approach}
+
+For each minute $t$, separate classifiers are trained to predict match outcome using only information available up to that time. Gradient-boosted decision trees (XGBoost) and logistic regression are employed as representative non-linear and linear models, following standard practices in statistical learning \citep{james2023islp}.
+
+Evaluation is conducted using match-level splits to ensure that snapshots from the same game never appear in both training and testing sets. Performance is measured primarily via the area under the ROC curve (AUC).
+
+\section{Results}
+
+\subsection{Temporal Evolution of Predictability}
+Predictive performance increases steadily from early game to mid-game. As shown in Figure \ref{fig:temporal}, AUC values exceed 0.80 around minutes 13--15 and continue to rise until approximately minute 25. This pattern indicates increasing statistical separation between winning and losing match states, while late-game volatility remains present.
+
+A notable observation from Figure \ref{fig:temporal} is the near-perfect overlap between the Gradient Boosting Machine (non-linear) and Logistic Regression (linear) performance curves. This convergence suggests that, contrary to complex mechanical interactions, the aggregate match state in Master+ play is effectively \textit{linearly separable}. The probability of victory can be modeled as a weighted sum of accumulated advantages—such as Gold, Towers, and Dragons—rather than requiring complex non-linear feature interactions to predict.
+
+\begin{figure}[H]
+    \centering
+    % Ensure the file 'figure_1_temporal_dynamics.png' is in your directory
+    \includegraphics[width=0.85\textwidth]{figures/figure_1_temporal_dynamics.png}
+    \caption{\textbf{Temporal Evolution of Victory Prediction.} The model achieves an AUC of 0.83 by minute 15, indicating that the outcome of Master+ matches is largely crystallized during the transition from early to mid-game.}
+    \label{fig:temporal}
+\end{figure}
+
+\subsection{Ablation Study: Micro vs. Macro Importance}
+To isolate the marginal contribution of specific gameplay features, we performed an ablation study at the critical tipping point ($t=15$). We compared a baseline Economy model (Gold/XP differences only) against models supplemented with Micro (Kill difference) and Macro (Objective differences) features.
+
+\begin{table}[H]
+\centering
+\caption{\textbf{Marginal Predictive Value at Minute 15.} (Baseline: Economy Only)}
+\label{tab:ablation}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Feature Set} & \textbf{AUC Score} & \textbf{Abs. Lift} & \textbf{Relative Impact} \\
+\midrule
+Baseline (Gold + XP Diff) & 0.8296 & --- & --- \\
++ Micro (Kill Diff) & 0.8302 & +0.0006 & Low \\
++ Macro (Obj. Diff) & \textbf{0.8378} & \textbf{+0.0082} & \textbf{High} \\
+\midrule
+Full Model & 0.8380 & +0.0084 & Saturation \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As Table \ref{tab:ablation} shows, adding kill information yields a negligible improvement (+0.0006 AUC), suggesting that "Kills" are statistically redundant with Economic data. Conversely, adding Macro information provides a lift of +0.0082—an improvement order of magnitude larger.
+
+\section{Model Interpretation}
+
+SHAP values were applied to the non-linear model at minute 15 to analyze how features contribute to model output.
+
+\begin{figure}[H]
+    \centering
+    % Ensure the file 'figure_3_shap_summary.png' is in your directory
+    \includegraphics[width=0.85\textwidth]{figures/figure_3_shap_summary.png}
+    \caption{\textbf{SHAP Feature Importance (Minute 15).} Structural features (Tower Differential) and Permanent Buffs (Dragon Differential) consistently rank higher than transient events (Kills).}
+    \label{fig:shap}
+\end{figure}
+
+As illustrated in Figure \ref{fig:shap}, structural objectives (Tower Difference) exhibit the highest impact on win probability, often surpassing even Gold Difference. This confirms that territory control and permanent map alterations are the primary drivers of the "snowball" effect in high-ELO play.
+
+\section{Discussion}
+
+\subsection{Structure over Style}
+The significant lift provided by Macro features supports a "Structure over Style" hypothesis. Unlike Gold, which is a fungible and reversible resource (via shutdowns or bad shop purchases), Macro objectives represent permanent state changes. Taking a tower permanently opens the map and restricts enemy vision; stacking dragons provides permanent statistical modifiers. Our model indicates that high-ELO matches are won by securing these permanent state changes, rather than merely accumulating temporary gold leads.
+
+We formalize this observation through the concept of \textit{Gold Fungibility}. Our ablation study implies that the source of an economic advantage is secondary to the accumulation of the advantage itself. If we decompose the Total Gold Differential ($\Delta G_{\text{total}}$) into gold derived from kills ($\Delta G_{\text{kills}}$) and gold derived from minions/monsters ($\Delta G_{\text{cs}}$), such that:
+
+\begin{equation}
+    \Delta G_{\text{total}} = \Delta G_{\text{kills}} + \Delta G_{\text{cs}}
+\end{equation}
+
+The redundancy of the kill feature in our model suggests a property of conditional independence. Formally:
+
+\begin{equation}
+    P(\text{Win} \mid \Delta G_{\text{total}}, \Delta K) \approx P(\text{Win} \mid \Delta G_{\text{total}})
+\end{equation}
+
+where $\Delta K$ represents the kill differential. This indicates that a gold lead of 300g derived from a champion kill provides approximately the same win probability lift as a 300g lead derived from superior farming (\textit{ceteris paribus}). The ``Kill'' event itself—stripped of its gold reward—offers minimal additional predictive signal regarding the match outcome. However, a kill for a player has more psychological importance than getting the same amount of gold/XP from any other resource.
+
+\subsection{Season 16 Context and Homeguard Mechanics}
+The limited predictive power of kills is likely influenced by specific Season~16 mechanics. In particular, the increased duration and potency of the ``Homeguard'' effect introduced at the start of Season~16 has likely dampened the penalty of early-game deaths. Because players return to lane significantly faster after respawning, the loss of experience and gold typically associated with dying during the laning phase is mitigated compared to previous seasons. This "Tempo Resilience" effectively shortens the punishment window for dying, explaining why kills possess reduced predictive power compared to structural objectives.
+
+\subsection{Mid-Game Predictability and ``ff15''}
+The observed increase in outcome predictability around minutes 13--15 provides a statistical perspective on the community notion of ``ff15''. While match states at this stage are often strongly associated with final outcomes, predictability reflects probabilistic separability rather than determinism. Even highly predictable states may still admit reversals, and this work does not assess surrender behavior or make normative claims regarding optimal decision-making.
+
+\subsection{Limitations}
+Key limitations include temporal dependence between snapshots, sampling bias induced by snowball collection, and reliance on AUC as the primary evaluation metric. All conclusions are explicitly predictive and correlational.
+
+\section{Conclusion}
+
+This work provides a minute-level view of how outcome predictability emerges over the course of high-ELO \textit{League of Legends} matches. We demonstrate that objective-based features add meaningful predictive information beyond economic state, while kill-based features contribute little once economy is accounted for. Future work should incorporate richer proxies for mechanical skill and cross-season validation.
+
+\bibliographystyle{apalike}
+\bibliography{references}
+
+\end{document}

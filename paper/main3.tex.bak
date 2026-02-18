@@ -1,0 +1,250 @@
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{geometry}
+\geometry{margin=1in}
+
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{natbib}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=blue,
+  urlcolor=blue
+}
+
+\title{When Does a League of Legends Match Become Predictable? \\
+A Minute-Level Analysis of Outcome Separability in High-ELO Play}
+
+\author{
+Hodeifa Khourchafi \\
+ENSISA, France
+}
+
+\date{February 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Match outcomes in \textit{League of Legends} emerge from a complex interaction between
+mechanical execution, economic accumulation, and strategic control of map objectives.
+This work studies minute-level snapshots from over 100{,}000 ranked Diamond+ Solo/Duo
+matches to analyze how early match states relate to final victory.
+Using a temporal evaluation framework and gradient-boosted classifiers, we show that
+match outcomes become increasingly predictable during the mid-game, with
+area-under-the-curve (AUC) values exceeding 0.80 around minutes 13--15.
+Through controlled feature ablation and model interpretation, we observe that
+objective-based features provide additional predictive signal beyond economic state,
+whereas kill-based features contribute marginally once economy is accounted for.
+All results are interpreted as predictive rather than causal, with explicit discussion
+of limitations related to feature collinearity, temporal dependence, and Season~16
+gameplay mechanics.
+\end{abstract}
+
+\section{Introduction}
+
+
+\textit{League of Legends} (LoL) is a multiplayer online battle arena (MOBA) game
+characterized by partial observability, strong temporal dependence, and team-level
+coordination.
+A long-standing discussion within both the player community and the analytical
+literature concerns the relative importance of individual mechanical actions
+(\emph{micro}) versus strategic map control and objective management (\emph{macro}).
+
+Many existing analyses rely on post-hoc end-of-game statistics such as total gold,
+objectives secured, or kill counts.
+While such metrics correlate strongly with victory, they often conflate early drivers
+of advantage with late-game consequences of already-won matches.
+As a result, it becomes difficult to assess when and how different sources of
+information become predictive over the course of a match.
+
+In contrast, this study adopts a minute-level perspective.
+We analyze how the predictive power of different categories of match features evolves
+over time, focusing on high-skill ranked play (Diamond+ Solo/Duo).
+Our objectives are threefold:
+\begin{itemize}
+  \item quantify how early match states correlate with final outcomes,
+  \item compare the marginal predictive contribution of kill-based and objective-based
+        features once economic state is controlled for,
+  \item highlight methodological caveats inherent to temporal MOBA data.
+\end{itemize}
+
+\section{State of the Art}
+
+\subsection{Outcome Prediction in MOBA Games}
+
+Outcome prediction in MOBA games has been widely studied as a supervised learning
+problem, particularly in the context of \textit{League of Legends}.
+Early works focus on predicting match outcomes using aggregated statistics extracted
+at fixed time checkpoints, such as the 10- or 15-minute mark
+\citep{ani2019victory, rubleske2020esports}.
+These studies consistently show that early advantages in gold and kills correlate
+strongly with victory, but they do not capture the continuous temporal evolution of
+match states.
+
+\subsection{Minute-Level and Temporal Modeling}
+
+To address this limitation, \citet{silva2017} introduced a minute-by-minute modeling
+framework using recurrent neural networks, demonstrating that win probability can be
+estimated continuously throughout a match.
+More recently, \citet{junior2023} proposed a time-normalized approach that aligns match
+states by relative progress rather than absolute time, highlighting how the predictive
+relevance of kills and objectives shifts over the course of the game.
+
+Large-scale temporal analyses have also been explored.
+\citet{gandhi2024} analyzed millions of matches to characterize predictability,
+suspense, and surprise in esports, relying on minute-level trajectories of win
+probability.
+Although primarily descriptive, their findings confirm that mid-game phases exhibit
+sharp increases in outcome predictability.
+
+\subsection{Feature Engineering and High-Resolution Data}
+
+Several studies emphasize the importance of feature design when working with
+high-resolution data.
+\citet{chowdhury2022} demonstrated the richness of the Riot Games timeline API, which
+provides detailed event data at 60-second intervals.
+Building on this, \citet{hojaji2025} leveraged minute-level spatial and event-based data
+to identify key performance indicators, showing that objective control and map pressure
+metrics provide strong predictive signals.
+
+More recent approaches incorporate representation learning.
+The ACTION2SCORE framework \citep{jang2023} embeds sequences of player actions to estimate
+contribution scores, achieving high predictive performance at the cost of reduced
+interpretability.
+
+\subsection{Positioning of the Present Work}
+
+Most existing studies rely on older seasons, mixed skill brackets, or complex sequential
+models that obscure interpretability.
+In contrast, this work focuses on Season~16 Diamond+ Solo/Duo matches and adopts a
+deliberately simple snapshot-based modeling framework.
+By combining minute-level data with controlled feature ablation and interpretable
+models, we aim to clarify which categories of information provide marginal predictive
+value at critical mid-game timestamps, rather than maximizing raw predictive accuracy.
+
+\section{Data and Feature Construction}
+
+\subsection{Data Collection}
+
+Match data were collected via the Riot Games API from ranked Solo/Duo queues in the
+Diamond+ tier.
+Matches were obtained using a snowball-style expansion from an initial set of seed
+players.
+While this enables large-scale collection, it may over-represent connected player
+subgraphs.
+Results should therefore be interpreted as a convenience sample rather than a perfectly
+uniform draw from the Diamond+ population.
+
+\subsection{Temporal Snapshots}
+
+For each match, we extract cumulative team-level statistics at each minute $t$.
+Each snapshot represents the observable game state at that minute and is associated
+with the final match outcome.
+Snapshots originating from the same match are temporally correlated; all analyses
+explicitly account for this dependence during evaluation.
+
+\subsection{Feature Groups}
+
+Features are partitioned into three groups:
+\begin{itemize}
+  \item \textbf{Economy}: gold difference and experience difference.
+  \item \textbf{Kill-based}: cumulative champion kill difference.
+  \item \textbf{Objective-based}: cumulative differences in towers, dragons, Rift
+        Heralds, and Barons.
+\end{itemize}
+
+These categories are analytical conveniences rather than strict separations.
+In particular, kill-based events mechanically influence economic variables and access
+to objectives.
+
+\section{Modeling Approach}
+
+For each minute $t$, we train separate classifiers to predict match outcome using only
+information available up to that time.
+We employ gradient-boosted decision trees and logistic regression as representative
+non-linear and linear models.
+
+Evaluation is conducted using match-level splits to ensure that snapshots from the same
+game never appear in both training and testing sets.
+Performance is measured primarily via the area under the ROC curve (AUC), which reflects
+ranking ability rather than probability calibration.
+
+\section{Results}
+
+\subsection{Temporal Evolution of Predictability}
+
+Predictive performance increases from early game to mid-game.
+AUC values exceed 0.80 around minutes 13--15 and continue to rise until approximately
+minute 25, after which performance plateaus or slightly declines.
+This pattern indicates increasing separation between winning and losing states, while
+late-game volatility remains present.
+
+\subsection{Feature Ablation at Minute 15}
+
+An ablation study is conducted at minute 15 using four feature sets:
+\begin{enumerate}
+  \item economy only,
+  \item economy + kill-based,
+  \item economy + objective-based,
+  \item full feature set.
+\end{enumerate}
+
+Kill difference yields a small incremental gain over the economic baseline, whereas
+objective-based features provide a larger improvement.
+Due to correlations between features, these gains are interpreted as incremental
+predictive contributions rather than evidence of causal dominance.
+
+\section{Model Interpretation}
+
+We apply SHAP values to the non-linear model at minute 15 to analyze feature influence on
+model output.
+Economic variables typically exhibit the largest SHAP magnitudes, followed by objective
+differentials.
+Kill difference tends to have smaller influence once economic state is included.
+As with all post-hoc explanation methods, SHAP values describe how the model uses
+features and do not establish causal mechanisms.
+
+\section{Discussion}
+
+\subsection{On the Role of Kills}
+
+Once economic state is controlled for, kill counts often add limited additional
+predictive signal.
+This is consistent with kills acting primarily as mechanisms for generating gold and
+experience or enabling objective access, rather than as independent drivers of victory.
+
+\subsection{Season 16 Context}
+
+Observed patterns may be influenced by Season~16 gameplay mechanics and incentives.
+Without cross-season comparisons, such effects remain speculative and should be
+interpreted cautiously.
+
+\subsection{Limitations}
+
+Key limitations include temporal dependence between snapshots, sampling bias induced by
+snowball collection, reliance on AUC as the primary metric, and coarse proxies for
+mechanical skill.
+All conclusions are explicitly predictive and correlational.
+
+\section{Conclusion}
+
+This work provides a conservative minute-level view of match outcome predictability in
+Diamond+ \textit{League of Legends}.
+Objective-based features add meaningful predictive information beyond economic state,
+while kill-based features contribute little once economy is accounted for.
+Future work should incorporate richer proxies for mechanical skill, calibration
+metrics, and cross-season validation.
+
+\bibliographystyle{apalike}
+\bibliography{references}
+
+\end{document}
+

@@ -1,0 +1,417 @@
+\documentclass[12pt, a4paper]{article}
+
+% --- PACKAGES ---
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{cite}
+\usepackage{hyperref}
+\usepackage{geometry}
+\usepackage{titlesec}
+\usepackage{booktabs}   % Pour les lignes horizontales professionnelles (\toprule, \midrule)
+\usepackage{tabularx}   % Pour les tableaux qui prennent toute la largeur
+\usepackage{multirow}   % Pour fusionner des cellules si besoin
+\usepackage{array}      % Pour mieux gérer les colonnes
+\usepackage{caption}    % Pour joliment titrer le tableau
+
+% --- LAYOUT CONFIGURATION ---
+\geometry{
+    left=25mm,
+    right=25mm,
+    top=25mm,
+    bottom=25mm,
+}
+
+% --- TITLE INFO ---
+\title{\textbf{Victory Prediction in the top 8\% League of Legends Matches using Snowball Sampling, Machine Learning and Statistical Learning}}
+\author{Hodeifa \\ 
+\textit{Computer Science Engineering Student} \\ 
+\textit{[ENSISA]} \\ 
+\textit{France}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+League of Legends is a complex environment where victory is determined by a blend of mechanical skill (Micro) and strategic decision-making (Macro). This paper analyzes over 100,000 high-ELO matches (Emerald+) using minute-level granularity to quantify the impact of these factors on match outcomes. By employing Gradient Boosting classifiers and SHAP value analysis, we demonstrate that the match outcome is largely determined by minute 15 (AUC $\approx$ 0.83). Crucially, our ablation study reveals that while Micro events (Kills) are statistically redundant with Economic metrics, Macro objectives provide significant orthogonal predictive power. We conclude that structural advantages (Towers, Dragons) are the primary drivers of victory, establishing a "Structure over Style" hierarchy in competitive play.
+\end{abstract}
+
+\section{Introduction}
+
+\subsection{Context}
+The esports industry has witnessed exponential growth over the last decade, transforming competitive gaming into an ecosystem that generates billions of data points daily.
+Among major titles, \textit{League of Legends} (LoL) by Riot Games stands out not only for its popularity but also for its strategic depth.
+Unlike traditional sports where actions are visible and finite, LoL is an imperfect information game where two teams of five players compete to destroy the opposing Nexus.
+As highlighted by Rubleske et al. \cite{rubleske2020esports}, data analytics in esports serves not only spectators but has become a critical tool for professional teams (scouting, strategy optimization) and artificial intelligence researchers.
+The availability of the Riot Games API offers a unique opportunity to apply statistical learning methods \cite{james2023islp} on massive and granular datasets.
+
+\subsection{Problem Statement}
+Predicting the outcome of a League of Legends match is a complex challenge for several reasons.
+First, the "Meta" (the state of game balance) shifts bi-weekly through patch updates, rendering historical data rapidly obsolete.
+Second, the game integrates "Snowball" mechanics (accumulating advantages) and "Comeback" mechanisms, making the relationship between early-game statistics (e.g., Gold difference at 15 minutes) and the final result highly non-linear.
+The central question of this study is: \textbf{To what extent do macro-management indicators (e.g., neutral objectives control, vision-related metrics) and micro-management indicators (e.g., KDA, individual damage outputs) respectively contribute to predicting match outcomes in the top 8\% of players.}
+
+\subsection{Contributions and motivations}
+While existing literature often focuses on limited samples or aggregated post-match data \cite{ani2019victory}, our approach distinguishes itself by:
+\begin{enumerate}
+    \item The construction of a massive, recent dataset (Season 16) using a "Snowball Sampling" method centered on high-ELO players.
+    \item A resilient data collection infrastructure capable of bypassing API technical limitations (Rate Limiting) through a local SQLite-based architecture.
+    \item A comparative analysis of Feature Importance demonstrating the predominance of neutral objectives (Dragons, Barons) over pure individual performance.
+\end{enumerate}
+
+This paper first details the game context (Section II) and our data extraction methodology (Section III), then presents an exploratory analysis of key variables (Section IV), before evaluating the performance of several predictive models (Section V).
+
+% ==========================================
+% SECTION 2: BACKGROUND
+% ==========================================
+\section{Background and Game Context}
+
+To understand the relevance of our predictive model, it is necessary to define the economic context of electronic sports and the specific mechanics of the game studied.
+
+\subsection{The Rise of Esports Analytics}
+Electronic Sports (Esports) have evolved from niche competitions to a global industry valued at over \$1.3 billion.
+Unlike traditional sports, where data collection requires cameras and sensors, esports are natively digital.
+Every movement, click, and resource exchange is generated by code, allowing for the extraction of exact, granular datasets.
+Today, professional organizations recruit data analysts to optimize strategies, similar to the "Moneyball" approach in baseball \cite{lewis2004moneyball}.
+In this context, predicting match outcomes is not just a betting tool, but a way to quantify the efficiency of strategic decisions in real-time.
+
+\subsection{League of Legends Overview}
+Released by Riot Games in 2009, \textit{League of Legends} belongs to the Multiplayer Online Battle Arena (MOBA) genre.
+The standard game mode takes place on a map called "Summoner's Rift".
+Two teams of five players (Blue Side vs. Red Side) compete with the ultimate goal of destroying the enemy structure located in the heart of their base: the \textbf{Nexus}.
+To achieve this, players control "Champions" with unique abilities and must manage three types of resources:
+\begin{itemize}
+    \item \textbf{Gold:} Earned by eliminating minions, monsters, or enemy players. It allows purchasing items to increase stats.
+    \item \textbf{Experience (XP):} Unlocks and upgrades abilities.
+    \item \textbf{Map Control:} Gained by destroying defensive turrets and placing "Wards" (vision devices) to dissipate the Fog of War.
+\end{itemize}
+
+\subsection{Study Scope: Why Emerald+ Rank?}
+The game features a ranking system ranging from Iron (lowest) to Challenger (highest).
+For this research, we specifically filter data to target the \textbf{Emerald} rank and above (representing approximately the top 8\% of the player base).
+This choice is motivated by three factors:
+\begin{enumerate}
+    \item \textbf{Meta Stability:} High-ELO players tend to follow the "Meta" (optimal strategies defined by professional play). Their behavior is more predictable than novice players.
+    \item \textbf{Data Quality:} Low-ELO games often contain "noise" (players disconnecting, not trying to win, or unaware of basic mechanics), which degrades the training quality of machine learning models.
+    \item \textbf{Strategic Relevance:} We aim to analyze advanced macro-strategic concepts (such as Baron Nashor setups) that simply do not occur frequently or correctly in lower ranks.
+    \item \textbf{Strategic relevance:} On the other hand, we exclude grandmaster and challengers games (respectively top 0.1\% and 0.5\% of players). Indeed, the competitive dynamics in these apex ranks constitute a completely different ecosystem where mechanical perfection allors for higher, volatile 'edge-case' strategies. These strategies are often tailored to single-match contexts and individual player matchups. Although there are very few games, but they will only constitute noise and can, definitely, be used for another study for this specific range of players.
+\end{enumerate}
+
+% ==========================================
+% SECTION: METHODOLOGY REFINEMENT
+% ==========================================
+\section{Methodology}
+
+\subsection{Data Acquisition: Snowball Sampling}
+We utilized the Riot Games API to harvest match data. To ensure a representative sample of high-skill play, we employed a \textit{Snowball Sampling} technique. Starting from a seed player in the Emerald tier, we recursively fetched match histories and extracted participants to expand our pool. This resulted in a dataset of $N=100,000+$ matches, restricted to Ranked Solo/Duo queues to maintain competitive integrity.
+
+\subsection{Feature Engineering}
+To quantify the "Micro vs. Macro" dichotomy, we aggregated minute-level events into cumulative differentials. Let $S_B(t)$ and $S_R(t)$ be the state of Blue and Red teams at minute $t$. We define the feature vector $X_t$ as:
+
+\begin{equation}
+    X_t = \Delta \text{Economy}_t \cup \Delta \text{Micro}_t \cup \Delta \text{Macro}_t
+\end{equation}
+
+Where:
+\begin{itemize}
+    \item \textbf{Economy ($\Delta E$):} The fundamental control variables, defined as Gold Difference and XP Difference.
+    \item \textbf{Micro ($\Delta \mu$):} Defined strictly as the cumulative Champion Kill Difference.
+    \item \textbf{Macro ($\Delta M$):} Defined as the cumulative difference in neutral objectives (Dragons, Heralds, Barons) and structural objectives (Towers).
+\end{itemize}
+
+This separation allows us to test the hypothesis: Does $\Delta M$ provide information gain over $\Delta E + \Delta \mu$?
+% ==========================================
+% SECTION: STATE OF THE ART
+% ==========================================
+\section{State of the Art}
+\label{sec:state_of_the_art}
+
+\subsection{Scope and Definition of Minute-Level Match Data}
+Research on \textit{League of Legends} (LoL) analytics covers various objectives, from outcome prediction to player behavior. In this study, we focus on \textit{minute-level} data, defined as snapshots of the game state sampled every 60 seconds, consistent with the Riot Games API model. While many studies rely on fixed checkpoints like 10 or 15 minutes \cite{ani2019victory}, continuous minute-by-minute analysis is more robust for capturing game dynamics. As of early 2026, no published work specifically targets Season 16 Emerald+ matches, making current literature primarily methodological in nature.
+
+\subsection{Foundational Work on Temporal Modeling}
+One of the core contributions to continuous prediction is the use of Recurrent Neural Networks (RNN) to estimate win probabilities minute-by-minute \cite{silva2017}. Building on this, Gandhi et al. \cite{gandhi2024} developed a large-scale framework using 2.8 million matches to analyze "suspense" and "surprise" through minute-level trajectories.
+
+\subsection{Explicit Minute-Level Pipelines and Feature Engineering}
+A comprehensive approach is found in the work of Hojaji et al. \cite{hojaji2025}, which utilizes 1-minute intervals combined with high-resolution event logs to identify Key Performance Indicators (KPIs). Their model uses spatial coordinates sampled every minute to derive features such as inter-minute Euclidean distance. Additionally, the \textit{ACTION2SCORE} framework \cite{jang2023} uses sequence embeddings to quantify player contributions at each stage of the match.
+
+\subsection{Quasi Minute-Level and Fixed-Time Snapshots}
+Much of the existing literature uses time-normalized data. Junior and Campelo \cite{junior2023} proposed a real-time framework based on match duration percentages (20\%, 40\%, etc.), showing how variable importance shifts from early-game kills to late-game objectives. Similarly, studies have shown that features at the 15-minute mark offer significantly better predictive power than those at 10 minutes \cite{ani2019victory}. Chowdhury et al. \cite{chowdhury2022} further highlighted the potential of the Riot timeline endpoint, which provides over 100 features at 60-second intervals.
+
+\subsection{Summary and Research Gap}
+While minute-level representations are methodologically sound for temporal prediction, most studies rely on older seasons or mixed skill brackets. There is a distinct lack of research focusing on Season 16 (patch 16.x) high-rank Solo Queue (Emerald+). This study aims to fill this gap by providing an updated analysis of high-tier competitive play.
+
+% ==========================================
+% SECTION: EXPLORATORY DATA ANALYSIS
+% ==========================================
+\section{Exploratory Data Analysis}
+\textit{This section describes the structure of the data, the available features, and the preprocessing steps applied prior to analysis.}
+
+\subsection{Data Structure}
+
+Each match is stored as a single JSON file composed of two main components: \texttt{metaData} and \texttt{info}.
+The \textbf{metaData} object contains the unique match identifier as well as the list of participants' PUUIDs.
+This component is primarily used during the data collection phase, where PUUIDs are recursively queried to retrieve additional matches following a snowball sampling strategy.
+The \textbf{info} object contains the full set of in-game metrics and constitutes the core of the dataset.
+It is composed of five top-level fields:
+
+\begin{itemize}
+    \item \textbf{endOfGameResult}: indicates whether the match completed normally.
+    \item \textbf{frameInterval}: the temporal resolution of the timeline, expressed in milliseconds.
+    \item \textbf{frames}: a deeply nested structure containing the time-series data of the match.
+    \item \textbf{gameId}: a redundant but convenient identifier for cross-referencing.
+    \item \textbf{participants}: a list of participant identifiers indexed consistently throughout the frames.
+\end{itemize}
+
+Among these fields, \textbf{frames} is by far the most information-dense.
+It contains a sequence of temporal snapshots of the game state, each including (i) an event log capturing discrete actions such as item purchases, skill level-ups, kills, and ward placements, and (ii) a \texttt{participantFrames} object providing per-player statistics at that time step.
+These statistics are further decomposed into substructures such as champion attributes, damage breakdowns, economy-related variables, positional data, and experience metrics.
+Overall, while the \texttt{info} object exposes only five top-level fields, it expands into several hundred distinct raw features once fully unfolded across participants and time frames.
+This hierarchical and high-frequency structure motivates the need for careful feature selection, normalization, and aggregation, which are addressed in the subsequent preprocessing steps.
+
+
+\begin{table}[ht]
+    \centering
+    \label{tab:feature_set}
+    \renewcommand{\arraystretch}{1.3} % Aère un peu le tableau
+    \begin{tabularx}{\textwidth}{@{}l X@{}} 
+        \toprule
+        \textbf{Category} & \textbf{Features (Variables)} \\ 
+        \midrule
+        
+        \textbf{Identifiers \& Time} & 
+        \texttt{gameId}, \texttt{participantId}, \texttt{teamId} (100/200), \texttt{timestamp\_ms}, \texttt{minute} \\ 
+        
+        \midrule
+        \textbf{Economy (Gold/XP)} & 
+        \texttt{totalGold}, \texttt{currentGold}, \texttt{xp}, \texttt{level}, \texttt{minionsKilled} (CS), \texttt{jungleMinionsKilled} \\ 
+        
+        \midrule
+        \textbf{Micro: Combat} & 
+        \texttt{event\_kills}, \texttt{event\_deaths}, \texttt{event\_assists}, \texttt{timeEnemySpentControlled}, \texttt{dmg\_totalDamageDoneToChampions}, \texttt{dmg\_trueDamageDone}, \texttt{dmg\_magicDamageDone}, \texttt{dmg\_physicalDamageDone} \\ 
+        
+        \midrule
+        \textbf{Micro: Stats} & 
+        \texttt{stat\_attackDamage}, \texttt{stat\_abilityPower}, \texttt{stat\_armor}, \texttt{stat\_magicResist}, \texttt{stat\_attackSpeed}, \texttt{stat\_abilityHaste}, \texttt{stat\_healthMax}, \texttt{stat\_movementSpeed} \\ 
+        
+        \midrule
+        \textbf{Macro: Vision} & 
+        \texttt{event\_wards\_placed}, \texttt{event\_wards\_killed} \\ 
+        
+        \midrule
+        \textbf{Macro: Objectives} & 
+        \texttt{event\_towers\_killed}, \texttt{event\_inhibitors\_killed}, \texttt{event\_dragons\_killed}, \texttt{event\_barons\_killed}, \texttt{event\_heralds\_killed} \\ 
+        
+        \midrule
+        \textbf{Spatial} & 
+        \texttt{pos\_x} (X Coordinate), \texttt{pos\_y} (Y Coordinate) \\ 
+        
+        \bottomrule
+    \end{tabularx}
+    \vspace{0.2cm}
+    \caption{\textbf{Feature Set Description.} The dataset aggregates these metrics for every player at 1-minute intervals (approx. 300-400 rows per match).}
+    \small{\textit{Note: All 'event' metrics are aggregated counts for the specific minute interval.}}
+\end{table}
+
+% ==========================================
+% SECTION: RESULTS
+% ==========================================
+\section{Results}
+
+\subsection{Temporal Dynamics and Predictability Saturation}
+We first analyze the evolution of match predictability over time to identify the "Point of No Return"—the moment when the game outcome becomes statistically determined. Figure \ref{fig:temporal} compares the Area Under the Curve (AUC) performance of a Linear Baseline (Logistic Regression) against a Non-Linear Model (Gradient Boosting) from minute 5 to 40.
+
+\begin{figure}[h]
+    \centering
+    % REPLACE WITH YOUR FILE NAME: figure_1_temporal_dynamics.png
+    \includegraphics[width=0.8\textwidth]{figure_1_temporal_dynamics.png}
+    \caption{\textbf{Temporal Evolution of Victory Prediction.} The model achieves an AUC of 0.83 by minute 15, indicating that the outcome of Emerald+ matches is largely crystallized during the transition from early to mid-game.}
+    \label{fig:temporal}
+\end{figure}
+
+We observe a sigmoid trajectory in predictability. In the early game (0-10 min), variance is high, and the model relies heavily on initial laning leads. However, a sharp phase transition occurs between minutes 10 and 15. By minute 15, the Gradient Boosting model reaches an AUC of $\approx 0.83$. 
+
+The divergence between the Linear and Non-Linear models highlights that match outcomes are not merely a summation of advantages (e.g., Gold + XP) but result from complex interactions (e.g., Gold leads amplified by Dragon Soul progression), which the non-linear model successfully captures.
+
+\subsection{Ablation Study: Micro vs. Macro Importance}
+To isolate the marginal contribution of specific gameplay features, we performed an ablation study at the critical tipping point ($t=15$). We compared a baseline Economy model (Gold/XP differences only) against models supplemented with Micro (Kill difference) and Macro (Objective differences) features.
+
+Table \ref{tab:ablation} presents the incremental lift in predictive power.
+
+\begin{table}[h]
+\centering
+\caption{\textbf{Marginal Predictive Value at Minute 15.} (Baseline: Economy Only)}
+\label{tab:ablation}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Feature Set} & \textbf{AUC Score} & \textbf{Abs. Lift} & \textbf{Relative Impact} \\
+\midrule
+Baseline (Gold + XP Diff) & 0.8296 & --- & --- \\
++ Micro (Kill Diff) & 0.8302 & +0.0006 & Low \\
++ Macro (Obj. Diff) & \textbf{0.8378} & \textbf{+0.0082} & \textbf{High} \\
+\midrule
+Full Model & 0.8380 & +0.0084 & Saturation \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The results reveal a stark contrast in feature importance. Adding \textit{Micro} information yields a negligible improvement (+0.0006 AUC), suggesting that the information contained in "Kills" is almost entirely redundant with the Economic data (Gold/XP). Conversely, adding \textit{Macro} information provides a lift of +0.0082—an improvement order of magnitude larger. This indicates that structural advantages (Dragons, Towers) contain orthogonal information that is not fully captured by the gold graph alone.
+
+\subsection{Feature Importance Analysis (SHAP)}
+To interpret \textit{why} Macro outperforms Micro, we utilized SHAP (SHapley Additive exPlanations) values to rank feature impact. 
+
+\begin{figure}[h]
+    \centering
+    % REPLACE WITH YOUR FILE NAME: figure_3_shap_summary.png
+    \includegraphics[width=0.8\textwidth]{figure_3_shap_summary.png}
+    \caption{\textbf{SHAP Feature Importance (Minute 15).} Structural features (Tower Differential) and Permanent Buffs (Dragon Differential) consistently rank higher than transient events (Kills).}
+    \label{fig:shap}
+\end{figure}
+
+As illustrated in Figure \ref{fig:shap}, structural objectives (Tower Difference) exhibit the highest impact on win probability, often surpassing even Gold Difference. This confirms that territory control and permanent map alterations are the primary drivers of the "snowball" effect in high-ELO play.
+
+% ==========================================
+% CONCLUSION
+% ==========================================
+\section{Conclusion}
+\textit{(To be written)}
+
+
+\section{Methodology}
+
+\subsection{Problem Formulation}
+We consider the problem of predicting the outcome of a League of Legends ranked Solo/Duo match at minute-level resolution.
+Let $Y \in \{0,1\}$ denote the binary outcome of a match from the Blue team perspective ($Y=1$ if Blue wins).
+At each minute $t$, the game state is represented by a vector of team-level differential features
+$\mathbf{X}_t = \mathbf{X}^{\text{Blue}}_t - \mathbf{X}^{\text{Red}}_t$.
+The task consists in estimating the conditional probability:
+\[
+P(Y=1 \mid \mathbf{X}_t)
+\]
+for $t \in \{0, \dots, T\}$, where $T$ is the match duration in minutes.
+
+\subsection{Dataset Construction}
+Matches are extracted using the Riot Games API timeline endpoint and filtered to Emerald+ rank games from Season 16.
+For each match, events are aggregated at a 1-minute resolution.
+Each observation corresponds to a $(\text{matchId}, t)$ pair and is expressed from the Blue-side perspective.
+
+The final dataset contains approximately $2.5$ million minute-level observations spanning over $84{,}000$ matches.
+Train/test splitting is performed at the \texttt{matchId} level to avoid temporal and within-match leakage.
+
+\subsection{Feature Groups}
+To study the relative contribution of different strategic dimensions, we define the following feature groups:
+
+\begin{itemize}
+    \item \textbf{Economy}: gold difference, experience difference.
+    \item \textbf{Micro-management}: kill difference.
+    \item \textbf{Macro-management}: dragon difference, tower difference.
+\end{itemize}
+
+All features are cumulative up to minute $t$ and computed as Blue minus Red values.
+
+\subsection{Models}
+As a baseline, we use a logistic regression model with $\ell_2$ regularization:
+\[
+P(Y=1 \mid \mathbf{X}_t) = \sigma(\beta_0 + \boldsymbol{\beta}^\top \mathbf{X}_t),
+\]
+where $\sigma$ denotes the logistic function.
+Features are standardized using statistics computed on the training set.
+
+For comparison, a non-linear Gradient Boosting classifier is also evaluated using the same protocol.
+No hyperparameter tuning is performed in order to preserve comparability across time and feature sets.
+
+\subsection{Temporal Evaluation Protocol}
+Models are trained independently at each minute $t$ using only observations available at that time.
+Performance is evaluated on the test set using:
+\begin{itemize}
+    \item Area Under the ROC Curve (AUC)
+    \item Brier score
+\end{itemize}
+This yields time-dependent performance curves AUC$(t)$ and Brier$(t)$.
+
+---
+
+\section{Results}
+
+\subsection{Temporal Predictability of Match Outcomes}
+We first evaluate prediction performance using economy-only features.
+AUC increases from approximately $0.50$ at minute $0$ to values above $0.85$ during the mid-game phase,
+indicating that match outcomes become increasingly predictable as economic advantages accumulate.
+Brier scores decrease accordingly, showing improved probability calibration.
+
+\subsection{Macro vs Micro Feature Contribution}
+We then compare four feature configurations:
+\begin{enumerate}
+    \item Economy only
+    \item Economy + Micro
+    \item Economy + Macro
+    \item Economy + Macro + Micro
+\end{enumerate}
+
+Results show that adding macro-management features yields a larger and earlier improvement in predictive performance
+than adding micro-management features alone.
+In particular, macro features significantly reduce uncertainty during the mid-game phase,
+while micro features provide more limited gains once economic state is accounted for.
+
+\subsection{Time-to-Decision Analysis}
+We define the decision time of a match as the earliest minute $t$ such that AUC$(t) \geq 0.85$.
+Using this criterion, models incorporating macro-management features reach the decision threshold
+several minutes earlier than economy-only or economy-plus-micro models.
+This suggests that neutral objectives and structural advantages play a decisive role in resolving match uncertainty.
+
+---
+
+\section{Discussion}
+\section{Discussion}
+
+\subsection{The Illusion of KDA}
+A central finding of this study is the statistical redundancy of the "Kill" metric. In the League of Legends community, "Micro" (mechanics/kills) is often glorified. However, our data suggests that \textit{kills are only a means to an end}. Once we control for the Gold and XP that a kill generates, the act of killing itself provides almost no additional predictive signal regarding the match outcome.
+
+\subsection{The Season 16 Devaluation of Mortality}
+A critical factor influencing our results is the specific meta-context of Season 16. Recent adjustments to respawn mechanics—specifically the buffed "Homeguard" effect—have significantly altered the risk/reward profile of player deaths.
+
+In previous seasons, eliminating an opponent created a substantial window of "numbers advantage" (5v4), allowing the winning team to freely secure map control. However, in Season 16, the increased movement speed duration upon respawn allows eliminated players to return to defensive positions rapidly. This "Tempo Resilience" effectively shortens the punishment window for dying.
+
+This mechanic likely contributes to the negligible lift observed in our Micro ablation study ($+0.0006$ AUC). Since a kill no longer guarantees a long duration of map superiority, its predictive weight diminishes relative to permanent objectives like Dragons or Towers, which provide advantages that cannot be negated by a fast respawn.
+
+
+\subsection{Structure over Style}
+The significant lift provided by Macro features (+0.0082 AUC) supports a "Structure over Style" hypothesis. Unlike Gold, which is a fungible and reversible resource (via shutdowns or bad shop purchases), Macro objectives represent permanent state changes:
+\begin{itemize}
+    \item \textbf{Towers:} Taking a tower permanently opens the map and restricts enemy vision.
+    \item \textbf{Dragons:} Stacking dragons provides permanent statistical modifiers that persist even through death.
+\end{itemize}
+Our model indicates that high-ELO matches are won by securing these permanent state changes, rather than merely accumulating temporary gold leads.
+
+\subsection{The Critical Phase Transition}
+The temporal analysis identifies the 10-15 minute window as the decisive phase of the game. With predictability exceeding 80\% by minute 15, the modern state of \textit{League of Legends} (Emerald+) leaves little room for late-game comebacks. This suggests that the "lanning phase" is not merely a setup for the game, but often the game itself.
+
+---
+
+\section{Limitations}
+This study relies on observational data and does not establish causal relationships.
+Feature selection is deliberately minimal and does not include vision, champion composition,
+or positional information.
+Furthermore, results are specific to Season 16 and Emerald+ ranked Solo Queue games
+and may not generalize to other patches or skill brackets.
+
+---
+
+\section{Conclusion}
+We present a minute-level analysis of match outcome predictability in high-ranked League of Legends games.
+Using a clean temporal evaluation framework, we show that macro-management features
+provide stronger and earlier predictive signals than micro-performance indicators.
+This work establishes a robust baseline for future research on temporal decision-making
+and strategic dominance in competitive multiplayer games.
+
+
+% ==========================================
+% REFERENCES
+% ==========================================
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}
