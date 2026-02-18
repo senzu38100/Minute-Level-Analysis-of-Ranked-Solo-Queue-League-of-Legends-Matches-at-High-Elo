@@ -1,0 +1,27 @@
+# data
+data/raw/
+data/interim/
+data/processed/*.csv
+data/processed/*.parquet
+notebooks/
+
+# python
+__pycache__/
+.ipynb_checkpoints/
+*.pyc
+
+# latex build
+paper/build/
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
+paper/*.fls
+paper/*.fdb_latexmk
+
+# results
+results/
+
+
+features_list.txt

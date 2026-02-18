@@ -1,0 +1,3 @@
+To go even further, we will need to analyse the dependencies between the variables, ideally at each time of the game.
+We would do first a PCA to see the principal components, then using the results to see if some features can be extracted from the pthers por at least groups of features.
+
